@@ -1,0 +1,104 @@
+// MKFC 라인업 v2 — Apps Script
+// 팀 비밀번호: 따옴표 안에 넣으면 PIN을 아는 사람만 수정 가능 (예: '1234')
+var PIN = '';
+
+var P_HEAD = ['id','name','number','mainPos','subPos','captain','stats','updatedAt'];
+var M_HEAD = ['id','json','updatedAt'];
+
+function doGet(e){ return out_(readAll_()); }
+
+function doPost(e){
+  var lock = LockService.getScriptLock();
+  try{
+    lock.waitLock(15000);                       // 동시에 저장해도 한 명씩 처리
+    var d = JSON.parse(e.postData.contents);
+    if(!d.action) return out_({ok:false, error:'old_client'});
+    if(PIN && String(d.pin||'') !== String(PIN)) return out_({ok:false, error:'pin'});
+    return out_(handle_(d));
+  }catch(err){
+    return out_({ok:false, error:String(err)});
+  }finally{
+    try{ lock.releaseLock(); }catch(x){}
+  }
+}
+
+function handle_(d){
+  var now = Date.now(), s, r;
+  if(d.action === 'upsertPlayer'){
+    var p = d.player || {};
+    if(!p.id) return {ok:false, error:'no id'};
+    s = sh_('roster', P_HEAD);
+    var row = [String(p.id), safe_(p.name), (p.number==null?'':p.number), p.mainPos||'', p.subPos||'',
+               !!p.captain, JSON.stringify(p.stats||{}), now];
+    r = findRow_(s, p.id);
+    if(r > 0) s.getRange(r,1,1,row.length).setValues([row]); else s.appendRow(row);
+    return {ok:true, updatedAt:now};
+  }
+  if(d.action === 'deletePlayer'){
+    s = sh_('roster', P_HEAD); r = findRow_(s, d.id);
+    if(r > 0) s.deleteRow(r);
+    return {ok:true};
+  }
+  if(d.action === 'saveMatch'){
+    var m = d.match || {};
+    if(!m.id) return {ok:false, error:'no id'};
+    s = sh_('matches', M_HEAD); r = findRow_(s, m.id);
+    if(r > 0 && !d.force){                       // 다른 사람이 먼저 고쳤는지 확인
+      var cur = s.getRange(r,1,1,3).getValues()[0];
+      var curAt = Number(cur[2]) || 0;
+      if(curAt > (Number(d.base) || 0)){
+        var cm = null; try{ cm = JSON.parse(cur[1]); cm.updatedAt = curAt; }catch(x){}
+        return {ok:false, error:'conflict', match:cm};
+      }
+    }
+    var mrow = [String(m.id), JSON.stringify(m), now];
+    if(r > 0) s.getRange(r,1,1,3).setValues([mrow]); else s.appendRow(mrow);
+    return {ok:true, updatedAt:now};
+  }
+  if(d.action === 'deleteMatch'){
+    s = sh_('matches', M_HEAD); r = findRow_(s, d.id);
+    if(r > 0) s.deleteRow(r);
+    return {ok:true};
+  }
+  return {ok:false, error:'unknown action'};
+}
+
+function readAll_(){
+  var roster = [], matches = [];
+  rows_(sh_('roster', P_HEAD), P_HEAD.length).forEach(function(r, i){
+    if(r[1] === '' || r[1] == null) return;
+    var st = null; try{ st = r[6] ? JSON.parse(r[6]) : null; }catch(x){}
+    roster.push({ id:String(r[0] || ('p' + i)), name:String(r[1]),
+      number:(r[2] === '' ? null : Number(r[2])), mainPos:String(r[3] || ''), subPos:String(r[4] || ''),
+      captain:(r[5] === true || String(r[5]).toUpperCase() === 'TRUE'), stats:st });
+  });
+  rows_(sh_('matches', M_HEAD), 3).forEach(function(r){
+    if(!r[0]) return;
+    try{ var m = JSON.parse(r[1]); m.updatedAt = Number(r[2]) || 0; matches.push(m); }catch(x){}
+  });
+  var res = {v:2, ok:true, roster:roster, matches:matches, pinRequired:!!PIN};
+  if(!matches.length){                           // 예전 버전 데이터 옮겨오기
+    var cs = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('config');
+    if(cs){ var raw = cs.getRange('A1').getValue(); if(raw){ try{ res.legacyLineup = JSON.parse(raw); }catch(x){} } }
+  }
+  return res;
+}
+
+function sh_(name, head){
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var s = ss.getSheetByName(name) || ss.insertSheet(name);
+  var h = s.getRange(1,1,1,head.length).getValues()[0];
+  if(h.join('|') !== head.join('|')) s.getRange(1,1,1,head.length).setValues([head]);
+  return s;
+}
+function rows_(s, n){ var last = s.getLastRow(); return last < 2 ? [] : s.getRange(2,1,last-1,n).getValues(); }
+function findRow_(s, id){
+  var last = s.getLastRow(); if(last < 2) return -1;
+  var ids = s.getRange(2,1,last-1,1).getValues();
+  for(var i = 0; i < ids.length; i++) if(String(ids[i][0]) === String(id)) return i + 2;
+  return -1;
+}
+function safe_(v){ v = String(v == null ? '' : v); return /^[=+\-@]/.test(v) ? "'" + v : v; }
+function out_(obj){
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
