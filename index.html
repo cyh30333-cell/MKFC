@@ -271,6 +271,11 @@
   .code-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-size:12px;color:var(--muted);font-family:'Oswald',sans-serif;letter-spacing:.05em}
   pre#gasCode{background:#0a130d;border:1px solid #223f2e;border-radius:9px;padding:12px;font-size:11.5px;line-height:1.55;color:#cfe6d6;overflow:auto;max-height:240px;white-space:pre;font-family:ui-monospace,Menlo,Consolas,monospace}
 
+  .pin-box{padding:18px;display:flex;flex-direction:column;gap:12px}
+  .pin-box p{font-size:13px;color:var(--muted);line-height:1.6}
+  #pinInput2{font-size:22px;letter-spacing:.4em;text-align:center;font-family:'Oswald',sans-serif}
+  .pin-err{color:#ff9873;font-size:12.5px;min-height:16px}
+  .store-pill.lock{background:rgba(245,197,24,.14);color:var(--gold);border-color:rgba(245,197,24,.3);cursor:pointer}
   .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%) translateY(20px);background:var(--gold);color:#16261c;font-weight:700;padding:11px 16px;border-radius:10px;opacity:0;transition:.25s;z-index:90;font-size:14px;display:flex;align-items:center;gap:12px;pointer-events:none;max-width:92vw}
   .toast.show{opacity:1;transform:translateX(-50%) translateY(0);pointer-events:auto}
   .toast button{background:#16261c;color:var(--gold);border:none;border-radius:7px;padding:5px 10px;font-weight:700;cursor:pointer;font-size:13px}
@@ -535,6 +540,19 @@
   </div>
 </div>
 
+<!-- PIN 모달 -->
+<div class="overlay" id="pinOverlay">
+  <div class="modal">
+    <div class="modal-h"><div class="t">🔒 팀 비밀번호<small>수정하려면 PIN이 필요해요</small></div><button class="icon-btn" id="pinCancelX">✕</button></div>
+    <div class="pin-box">
+      <p>보기는 누구나 가능하고, 선수 등록·능력치·배치 수정은 PIN을 아는 팀원만 할 수 있어요. 한 번 맞히면 이 기기에 기억돼요.</p>
+      <input id="pinInput2" type="password" inputmode="numeric" autocomplete="off" maxlength="20" placeholder="••••">
+      <div class="pin-err" id="pinErr"></div>
+    </div>
+    <div class="modal-f"><button class="btn ghost" id="pinCancel">취소</button><span class="grow"></span><button class="btn gold" id="pinOk">확인</button></div>
+  </div>
+</div>
+
 <div class="toast" id="toast"><span id="toastMsg"></span></div>
 
 <script>
@@ -733,16 +751,41 @@ async function apiOp(body){
   let j;
   try{ j = await apiPost(body); cloudOk = true; }catch(e){ cloudOk=false; showStatus(); return {ok:false,error:'network'}; }
   if(j && j.error==='pin'){
-    const pin = prompt('팀 비밀번호(PIN)를 입력하세요');
-    if(pin!=null){
-      lsSet('mkfc_pin', pin.trim());
-      try{ j = await apiPost(body); }catch(e){ return {ok:false,error:'network'}; }
-      if(j && j.error==='pin') toast('🔒 PIN이 틀렸습니다');
-    }
+    pinOk = false; showStatus();
+    if(await unlock()){ try{ j = await apiPost(body); }catch(e){ return {ok:false,error:'network'}; } }
   }
   showStatus();
   return j || {ok:false};
 }
+
+/* ---------- PIN (수정 잠금) ---------- */
+let pinOk = false, pinAsking = null;
+function canEdit(){ return !useV2() || !pinRequired || pinOk; }
+async function checkPin(){   // 서버에 PIN 확인 (틀리면 error:'pin', 맞으면 다른 응답)
+  try{ const j = await apiPost({action:'checkPin'}); return !(j && j.error==='pin'); }catch(e){ return null; }
+}
+function askPin(){
+  if(pinAsking) return pinAsking;
+  pinAsking = new Promise(resolve=>{
+    const inp=$('pinInput2'); inp.value=''; $('pinErr').textContent='';
+    openOv('pinOverlay'); setTimeout(()=>inp.focus(),60);
+    const done = async (val)=>{
+      if(val==null){ cleanup(); resolve(false); return; }
+      if(!val.trim()){ $('pinErr').textContent='PIN을 입력하세요'; return; }
+      $('pinOk').disabled=true; $('pinErr').textContent='확인 중…';
+      const prev=getPin(); lsSet('mkfc_pin', val.trim());
+      const r = await checkPin(); $('pinOk').disabled=false;
+      if(r===true){ pinOk=true; cleanup(); showStatus(); toast('🔓 수정 가능해졌어요'); resolve(true); }
+      else{ lsSet('mkfc_pin', prev||null); $('pinErr').textContent = r===null ? '인터넷 연결을 확인하세요' : 'PIN이 틀렸어요'; inp.select(); }
+    };
+    const onOk=()=>done(inp.value), onCancel=()=>done(null), onKey=e=>{ if(e.key==='Enter') onOk(); };
+    function cleanup(){ closeOv('pinOverlay'); $('pinOk').removeEventListener('click',onOk); $('pinCancel').removeEventListener('click',onCancel); $('pinCancelX').removeEventListener('click',onCancel); inp.removeEventListener('keydown',onKey); pinAsking=null; }
+    $('pinOk').addEventListener('click',onOk); $('pinCancel').addEventListener('click',onCancel); $('pinCancelX').addEventListener('click',onCancel); inp.addEventListener('keydown',onKey);
+  });
+  return pinAsking;
+}
+async function unlock(){ return askPin(); }
+async function requireEdit(){ return canEdit() || await unlock(); }
 // 구버전 스크립트/로컬: 전체 저장 (능력치는 lineup.extras 에 같이 보관)
 async function saveAllLegacy(){
   const extras = {}; roster.forEach(p=>extras[p.id]={stats:p.stats, captain:!!p.captain});
@@ -818,7 +861,10 @@ function showStatus(){
   const el=$('storeStatus'); if(!el) return;
   if(apiUrl){
     if(!cloudOk){ el.textContent='⚠ 시트 연결 실패'; el.className='store-pill err'; }
-    else if(serverV2){ el.textContent=pinRequired?'🟢 실시간 공유 · 🔒':'🟢 실시간 공유 중'; el.className='store-pill ok'; }
+    else if(serverV2){
+      if(pinRequired && !pinOk){ el.textContent='🔒 보기 전용 · 눌러서 잠금 해제'; el.className='store-pill lock'; }
+      else{ el.textContent=pinRequired?'🟢 실시간 공유 · 🔓':'🟢 실시간 공유 중'; el.className='store-pill ok'; }
+    }
     else{ el.textContent='🟡 공유 중 (스크립트 업데이트 필요)'; el.className='store-pill warn'; }
   }
   else if(localStore.mode==='shared'){ el.textContent='☁ 팀 공유 저장'; el.className='store-pill ok'; }
@@ -828,8 +874,22 @@ function showStatus(){
 
 /* 라인업 자동 저장 (경기 단위) */
 function markDirty(){
+  if(!canEdit()){ lockedEdit(); return; }
   dirty = true; editVer++; updateSaveBtn();
   clearTimeout(saveT); saveT = setTimeout(()=>doSave(), 1000);
+}
+// 잠긴 상태에서 바꾼 것: PIN 맞히면 저장, 아니면 원래대로 되돌리기
+let lockBusy=false;
+async function lockedEdit(){
+  if(lockBusy) return; lockBusy=true;
+  const ok = await unlock(); lockBusy=false;
+  if(ok){ markDirty(); return; }
+  await revertFromServer();
+  toast('🔒 PIN 없이는 수정할 수 없어요');
+}
+async function revertFromServer(){
+  dirty=false; clearTimeout(saveT); updateSaveBtn();
+  await loadAll(); renderRoster(); renderTacticsIfOn();
 }
 async function doSave(force){
   clearTimeout(saveT);
@@ -841,6 +901,7 @@ async function doSave(force){
     if(r.match){ const i=matches.findIndex(x=>x.id===m.id); const nm=normMatch(r.match); if(i>=0) matches[i]=nm; }
     dirty=false; renderTactics(); toast('팀원이 저장한 최신 라인업을 불러왔어요');
   }
+  else if(!canEdit()){ await revertFromServer(); toast('🔒 PIN이 없어서 저장하지 않았어요'); }
   else toast('⚠ 저장 실패 — 인터넷 연결을 확인하세요');
   updateSaveBtn();
   return !dirty;
@@ -886,21 +947,24 @@ function renderRoster(){
 async function addPlayer(){
   const name=$('i-name').value.trim(), numRaw=$('i-num').value.trim();
   if(!name){ toast('이름을 입력하세요'); return; }
+  if(!await requireEdit()) return;
   const number = numRaw===''?null:parseInt(numRaw,10);
   if(number!=null && roster.some(p=>p.number===number)){ if(!confirm(number+'번은 이미 있어요. 그래도 등록할까요?')) return; }
   const p = normPlayer({id:'p'+uid(), name, number, mainPos:$('i-main').value, subPos:$('i-sub').value});
   roster.push(p); renderRoster(); renderTacticsIfOn();
   $('i-name').value=''; $('i-num').value=''; $('i-name').focus();
   const ok = await opSavePlayer(p);
+  if(!ok){ roster=roster.filter(x=>x!==p); renderRoster(); renderTacticsIfOn(); }
   toast(ok ? `${name} 등록 완료 · 카드를 눌러 능력치를 설정하세요` : '⚠ 저장에 실패했습니다');
 }
 async function delPlayer(id){
   const i=roster.findIndex(r=>r.id===id); if(i<0) return;
   const p=roster[i];
+  if(!await requireEdit()) return;
   if(!confirm(p.name+' 님을 명단에서 삭제할까요?')) return;
   roster.splice(i,1); renderRoster(); renderTacticsIfOn();
   const ok = await opDeletePlayer(id);
-  if(!ok){ toast('⚠ 삭제 저장 실패'); return; }
+  if(!ok){ if(!pById(p.id)) roster.push(p); renderRoster(); renderTacticsIfOn(); toast('⚠ 삭제하지 못했어요'); return; }
   toast(`${p.name} 삭제됨`, {label:'되돌리기', ms:7000, action: async ()=>{
     if(pById(p.id)) return;
     roster.push(p); renderRoster(); renderTacticsIfOn();
@@ -919,6 +983,7 @@ function openPlayerModal(id){
   $('pm-name').value=p.name; $('pm-num').value=p.number??''; $('pm-main').value=p.mainPos; $('pm-sub').value=p.subPos||''; $('pm-cap').checked=!!p.captain;
   const s=statsOf(p); STAT_KEYS.forEach(k=>$('pm-'+k).value=s[k]);
   updatePmPreview(); openOv('pOverlay');
+  $('pmSave').textContent = canEdit() ? '저장' : '🔒 PIN 입력 후 저장';
 }
 function pmDraft(){
   const n=$('pm-num').value.trim(); const stats={}; STAT_KEYS.forEach(k=>stats[k]=clampStat($('pm-'+k).value));
@@ -940,13 +1005,16 @@ function pmRandom(){
 async function pmSave(){
   const d=pmDraft(); if(!d.name){ toast('이름을 입력하세요'); return; }
   const p=pById(pmId); if(!p) return;
+  if(!await requireEdit()) return;           // PIN 없으면 카드 그대로
+  const before=clone(p);
   Object.assign(p, normPlayer(d));
   const others=[];
   if(p.captain) roster.forEach(o=>{ if(o!==p && o.captain){ o.captain=false; others.push(o); } });
   closeOv('pOverlay'); renderRoster(); renderTacticsIfOn();
   const ok = await opSavePlayer(p);
+  if(!ok){ Object.assign(p, before); others.forEach(o=>o.captain=true); renderRoster(); renderTacticsIfOn(); toast('⚠ 저장하지 못했어요 (원래대로 되돌림)'); return; }
   for(const o of others) await opSavePlayer(o);
-  toast(ok ? `${p.name} 카드 저장 · ${TIER_KO[tierOf(ovr(p))]} OVR ${ovr(p)}` : '⚠ 저장 실패');
+  toast(`${p.name} 카드 저장 · ${TIER_KO[tierOf(ovr(p))]} OVR ${ovr(p)}`);
 }
 
 /* =========================================================
@@ -1389,8 +1457,9 @@ document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
   if(t.dataset.view==='tactics') renderTactics();
 });
 document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>closeOv(b.dataset.close)));
-document.querySelectorAll('.overlay').forEach(o=>o.addEventListener('click',e=>{ if(e.target===o) closeOv(o.id); }));
-document.addEventListener('keydown',e=>{ if(e.key==='Escape') document.querySelectorAll('.overlay.on').forEach(o=>closeOv(o.id)); });
+function dismissOv(id){ if(id==='pinOverlay') $('pinCancel').click(); else closeOv(id); }
+document.querySelectorAll('.overlay').forEach(o=>o.addEventListener('click',e=>{ if(e.target===o) dismissOv(o.id); }));
+document.addEventListener('keydown',e=>{ if(e.key==='Escape') document.querySelectorAll('.overlay.on').forEach(o=>dismissOv(o.id)); });
 
 $('addBtn').onclick=addPlayer;
 $('i-name').addEventListener('keydown',e=>{ if(e.key==='Enter') $('i-num').focus(); });
@@ -1564,7 +1633,7 @@ $('setupBtn').onclick=()=>{
   openOv('setupOverlay');
 };
 $('apiSave').onclick=async()=>{
-  const u=$('apiInput').value.trim(); lsSet('mkfc_pin', $('pinInput').value.trim()||null);
+  const u=$('apiInput').value.trim(); lsSet('mkfc_pin', $('pinInput').value.trim()||null); pinOk=false;
   if(!u){ setApiState('URL을 입력하세요','err'); return; }
   if(!/^https:\/\/script\.google\.com\/.*\/exec$/.test(u)){ setApiState('…/exec 로 끝나는 웹앱 URL이어야 합니다','err'); return; }
   setApiState('연결 확인 중…');
@@ -1602,6 +1671,7 @@ function startPolling(){
 
 /* 첫 로딩 후 정리 (예전 데이터 이전, 기본 경기 만들기) */
 async function afterLoad(){
+  if(useV2() && pinRequired && !pinOk && getPin()){ pinOk = (await checkPin())===true; showStatus(); }
   if(useV2() && pendingMigrate.length){
     for(const id of pendingMigrate){ const m=matches.find(x=>x.id===id); if(m) await opSaveMatch(m); }
     pendingMigrate=[]; toast('예전 라인업을 새 형식으로 옮겼어요');
@@ -1612,6 +1682,7 @@ async function afterLoad(){
   }
 }
 
+$('storeStatus').addEventListener('click',()=>{ if(useV2() && pinRequired && !pinOk) unlock(); });
 (async function init(){
   fillPosSelect($('i-main'),false); fillPosSelect($('i-sub'),true);
   fillPosSelect($('pm-main'),false); fillPosSelect($('pm-sub'),true);
