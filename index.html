@@ -271,6 +271,13 @@
   .code-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-size:12px;color:var(--muted);font-family:'Oswald',sans-serif;letter-spacing:.05em}
   pre#gasCode{background:#0a130d;border:1px solid #223f2e;border-radius:9px;padding:12px;font-size:11.5px;line-height:1.55;color:#cfe6d6;overflow:auto;max-height:240px;white-space:pre;font-family:ui-monospace,Menlo,Consolas,monospace}
 
+  body.readonly .edit-only{display:none!important}
+  body.readonly .slot,body.readonly .tok,body.readonly .bchip{touch-action:auto!important;cursor:pointer}
+  body.readonly .pitch{touch-action:auto}
+  .ro-bar{display:none;align-items:center;gap:10px;flex-wrap:wrap;background:rgba(245,197,24,.08);border:1px solid rgba(245,197,24,.3);color:var(--text);border-radius:12px;padding:10px 14px;margin-bottom:18px;font-size:13.5px}
+  .ro-bar b{color:var(--gold)}
+  .ro-bar button{margin-left:auto}
+  body.readonly .ro-bar{display:flex}
   .pin-box{padding:18px;display:flex;flex-direction:column;gap:12px}
   .pin-box p{font-size:13px;color:var(--muted);line-height:1.6}
   #pinInput2{font-size:22px;letter-spacing:.4em;text-align:center;font-family:'Oswald',sans-serif}
@@ -318,11 +325,12 @@
 </header>
 
 <main>
+  <div class="ro-bar" id="roBar"><span>👀 지금은 <b>보기 전용</b>이에요. 명단·능력치·라인업은 누구나 볼 수 있고, 수정은 PIN을 아는 팀원만 할 수 있어요.</span><button class="tb gold" id="roUnlock">🔓 PIN 입력</button></div>
   <!-- ===== 명단 ===== -->
   <section class="view on" id="roster">
     <div class="eyebrow">Squad · 선수 등록</div>
     <h2 class="sec">우리 팀 명단</h2>
-    <div class="card">
+    <div class="card edit-only">
       <div class="form-grid">
         <label class="f"><span>이름</span><input id="i-name" placeholder="홍길동" maxlength="12"></label>
         <label class="f"><span>번호</span><input id="i-num" type="number" placeholder="10" min="0" max="99"></label>
@@ -354,15 +362,15 @@
 
     <div class="match-bar">
       <select id="matchSel" title="경기 선택"></select>
-      <button class="tb" id="matchNew">＋ 새 경기</button>
-      <button class="tb" id="matchDup">⧉ 복제</button>
-      <button class="tb" id="matchEdit">✎ 경기 정보</button>
-      <button class="tb" id="matchDel">🗑</button>
+      <button class="tb edit-only" id="matchNew">＋ 새 경기</button>
+      <button class="tb edit-only" id="matchDup">⧉ 복제</button>
+      <button class="tb edit-only" id="matchEdit">✎ 경기 정보</button>
+      <button class="tb edit-only" id="matchDel">🗑</button>
     </div>
     <div class="qtabs" id="qTabs"></div>
-    <div class="form-chips" id="formChips"></div>
+    <div class="form-chips edit-only" id="formChips"></div>
 
-    <div class="toolbar">
+    <div class="toolbar edit-only">
       <div class="seg" id="toolSeg">
         <button data-tool="move" class="on">✋ 이동</button>
         <button data-tool="arrow">➜ 패스</button>
@@ -376,15 +384,15 @@
       <button class="tb" id="toggleBall">⚽ 공</button>
     </div>
     <div class="toolbar">
-      <button class="tb" id="autoBtn">⚡ 자동 배치</button>
-      <button class="tb" id="copyPrevBtn">⧉ 이전 쿼터 복사</button>
+      <button class="tb edit-only" id="autoBtn">⚡ 자동 배치</button>
+      <button class="tb edit-only" id="copyPrevBtn">⧉ 이전 쿼터 복사</button>
       <button class="tb" id="orientBtn">⟲ 가로 보기</button>
       <button class="tb gold" id="exportBtn">📷 이미지 저장</button>
       <span class="spacer"></span>
-      <button class="reset-btn" id="resetLineupBtn">↺ 초기화</button>
-      <button class="save-btn saved" id="saveLineupBtn">저장됨 ✓</button>
+      <button class="reset-btn edit-only" id="resetLineupBtn">↺ 초기화</button>
+      <button class="save-btn saved edit-only" id="saveLineupBtn">저장됨 ✓</button>
     </div>
-    <p class="tac-hint" id="tacHint"></p>
+    <p class="tac-hint edit-only" id="tacHint"></p>
 
     <div class="pitch-wrap" id="pitchWrap">
       <div id="exportArea">
@@ -415,7 +423,7 @@
     <div class="bench">
       <div class="bench-h">
         <h3>미배정 선수 (벤치) <span id="benchCnt"></span></h3>
-        <button class="tb" id="attBtn">✔ 참석 체크</button>
+        <button class="tb edit-only" id="attBtn">✔ 참석 체크</button>
       </div>
       <div class="bench-list" id="benchList"></div>
       <div class="absent-line" id="absentLine"></div>
@@ -463,14 +471,15 @@
           </div>
           <label class="chk"><input type="checkbox" id="pm-cap"> 주장 (C)</label>
           <div id="pmStats"></div>
-          <div style="display:flex;gap:8px"><button class="tb" id="pmRandom">🎲 랜덤 능력치</button><button class="tb" id="pmReset">초기화(60)</button></div>
+          <div class="edit-only" style="display:flex;gap:8px"><button class="tb" id="pmRandom">🎲 랜덤 능력치</button><button class="tb" id="pmReset">초기화(60)</button></div>
         </div>
       </div>
     </div>
     <div class="modal-f">
-      <button class="btn ghost" id="pmDel">삭제</button>
+      <button class="btn ghost edit-only" id="pmDel">삭제</button>
       <span class="grow"></span>
-      <button class="btn gold" id="pmSave">저장</button>
+      <button class="btn gold edit-only" id="pmSave">저장</button>
+      <button class="btn gold" id="pmUnlock" style="display:none">🔓 PIN 입력하고 수정</button>
     </div>
   </div>
 </div>
@@ -761,6 +770,7 @@ async function apiOp(body){
 /* ---------- PIN (수정 잠금) ---------- */
 let pinOk = false, pinAsking = null;
 function canEdit(){ return !useV2() || !pinRequired || pinOk; }
+function isRO(){ return !canEdit(); }
 async function checkPin(){   // 서버에 PIN 확인 (틀리면 error:'pin', 맞으면 다른 응답)
   try{ const j = await apiPost({action:'checkPin'}); return !(j && j.error==='pin'); }catch(e){ return null; }
 }
@@ -775,7 +785,7 @@ function askPin(){
       $('pinOk').disabled=true; $('pinErr').textContent='확인 중…';
       const prev=getPin(); lsSet('mkfc_pin', val.trim());
       const r = await checkPin(); $('pinOk').disabled=false;
-      if(r===true){ pinOk=true; cleanup(); showStatus(); toast('🔓 수정 가능해졌어요'); resolve(true); }
+      if(r===true){ pinOk=true; cleanup(); showStatus(); renderRoster(); renderTacticsIfOn(); if($('pOverlay').classList.contains('on')) openPlayerModal(pmId); toast('🔓 수정 가능해졌어요'); resolve(true); }
       else{ lsSet('mkfc_pin', prev||null); $('pinErr').textContent = r===null ? '인터넷 연결을 확인하세요' : 'PIN이 틀렸어요'; inp.select(); }
     };
     const onOk=()=>done(inp.value), onCancel=()=>done(null), onKey=e=>{ if(e.key==='Enter') onOk(); };
@@ -859,10 +869,12 @@ async function loadAll(){
 
 function showStatus(){
   const el=$('storeStatus'); if(!el) return;
+  document.body.classList.toggle('readonly', isRO());
+  if(isRO() && tool!=='move'){ tool='move'; }
   if(apiUrl){
     if(!cloudOk){ el.textContent='⚠ 시트 연결 실패'; el.className='store-pill err'; }
     else if(serverV2){
-      if(pinRequired && !pinOk){ el.textContent='🔒 보기 전용 · 눌러서 잠금 해제'; el.className='store-pill lock'; }
+      if(pinRequired && !pinOk){ el.textContent='🔒 보기 전용'; el.className='store-pill lock'; }
       else{ el.textContent=pinRequired?'🟢 실시간 공유 · 🔓':'🟢 실시간 공유 중'; el.className='store-pill ok'; }
     }
     else{ el.textContent='🟡 공유 중 (스크립트 업데이트 필요)'; el.className='store-pill warn'; }
@@ -983,7 +995,9 @@ function openPlayerModal(id){
   $('pm-name').value=p.name; $('pm-num').value=p.number??''; $('pm-main').value=p.mainPos; $('pm-sub').value=p.subPos||''; $('pm-cap').checked=!!p.captain;
   const s=statsOf(p); STAT_KEYS.forEach(k=>$('pm-'+k).value=s[k]);
   updatePmPreview(); openOv('pOverlay');
-  $('pmSave').textContent = canEdit() ? '저장' : '🔒 PIN 입력 후 저장';
+  const ro=isRO();
+  ['pm-name','pm-num','pm-main','pm-sub','pm-cap'].concat(STAT_KEYS.map(k=>'pm-'+k)).forEach(id=>$(id).disabled=ro);
+  $('pmUnlock').style.display = ro ? '' : 'none';
 }
 function pmDraft(){
   const n=$('pm-num').value.trim(); const stats={}; STAT_KEYS.forEach(k=>stats[k]=clampStat($('pm-'+k).value));
@@ -1092,7 +1106,7 @@ function renderPitch(){
     const v=toView(s[1],s[2]);
     const g=document.createElement('div'); g.className='gslot'; g.style.left=v.x+'%'; g.style.top=v.y+'%';
     g.innerHTML=`<div class="gdisc">${s[0]}</div>`;
-    g.onclick=()=>{ if(tool==='move') openPicker({x:s[1],y:s[2]}, s[0]); };
+    g.onclick=()=>{ if(tool==='move' && !isRO()) openPicker({x:s[1],y:s[2]}, s[0]); };
     pitch.appendChild(g);
   });
 
@@ -1115,7 +1129,8 @@ function renderPitch(){
         }
         markDirty(); renderTactics();
       },
-      onTap:()=>openPicker(e, role)
+      onTap:()=>openPicker(e, role),
+      onView:()=>openPlayerModal(p.id)
     });
     pitch.appendChild(el);
   });
@@ -1204,8 +1219,9 @@ function setupDrawLayer(){
 /* 드래그 공용 */
 function makeDrag(el, o){
   let sx,sy,moved=false,on=false; el.style.touchAction='none';
+  el.addEventListener('click',()=>{ if(isRO() && o.onView) o.onView(); });
   el.addEventListener('pointerdown',e=>{
-    if(tool!=='move') return;
+    if(tool!=='move' || isRO()) return;
     e.preventDefault(); e.stopPropagation(); on=true; moved=false; sx=e.clientX; sy=e.clientY;
     el.setPointerCapture(e.pointerId); el.classList.add('grab'); isDragging=true;
   });
@@ -1252,7 +1268,8 @@ function renderBench(){
 }
 function attachBenchDrag(el, pid){
   let sx,sy,moved,on=false,ghost=null; el.style.touchAction='none';
-  el.addEventListener('pointerdown',e=>{ if(tool!=='move') tool='move', renderToolState(), renderDraw(); e.preventDefault(); on=true; moved=false; sx=e.clientX; sy=e.clientY; el.setPointerCapture(e.pointerId); });
+  el.addEventListener('click',()=>{ if(isRO()) openPlayerModal(pid); });
+  el.addEventListener('pointerdown',e=>{ if(isRO()) return; if(tool!=='move') tool='move', renderToolState(), renderDraw(); e.preventDefault(); on=true; moved=false; sx=e.clientX; sy=e.clientY; el.setPointerCapture(e.pointerId); });
   el.addEventListener('pointermove',e=>{
     if(!on) return;
     if(Math.abs(e.clientX-sx)>4||Math.abs(e.clientY-sy)>4) moved=true;
@@ -1682,6 +1699,8 @@ async function afterLoad(){
   }
 }
 
+$('roUnlock').onclick=()=>unlock();
+$('pmUnlock').onclick=()=>unlock();
 $('storeStatus').addEventListener('click',()=>{ if(useV2() && pinRequired && !pinOk) unlock(); });
 (async function init(){
   fillPosSelect($('i-main'),false); fillPosSelect($('i-sub'),true);
