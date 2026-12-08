@@ -271,6 +271,16 @@
   .code-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-size:12px;color:var(--muted);font-family:'Oswald',sans-serif;letter-spacing:.05em}
   pre#gasCode{background:#0a130d;border:1px solid #223f2e;border-radius:9px;padding:12px;font-size:11.5px;line-height:1.55;color:#cfe6d6;overflow:auto;max-height:240px;white-space:pre;font-family:ui-monospace,Menlo,Consolas,monospace}
 
+  .fc-photo{position:absolute;right:6%;top:7.5%;width:60%;aspect-ratio:1;object-fit:cover;z-index:1;pointer-events:none;
+    -webkit-mask-image:linear-gradient(180deg,#000 72%,transparent 100%);mask-image:linear-gradient(180deg,#000 72%,transparent 100%)}
+  .fcard.has-photo .fc-num{display:none}
+  .fcard.has-photo .fc-tier{top:49.5%}
+  .fc-no{font-size:1.35em;font-weight:700;margin-top:.3em;opacity:.85}
+  .slot .disc.ph{background-size:cover!important;background-position:center 20%!important}
+  .slot .disc .no{position:absolute;bottom:-5px;left:50%;transform:translateX(-50%);font-style:normal;font-size:10px;line-height:13px;min-width:17px;padding:0 3px;border-radius:7px;background:#0d1a12;color:#fff;border:1px solid rgba(255,255,255,.6)}
+  .bn.ph{background-size:cover!important;background-position:center 20%!important;color:transparent}
+  .pm-photo{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .pm-photo small{color:var(--muted);font-size:11.5px;width:100%}
   body.readonly .edit-only{display:none!important}
   body.readonly .slot,body.readonly .tok,body.readonly .bchip{touch-action:auto!important;cursor:pointer}
   body.readonly .pitch{touch-action:auto}
@@ -470,6 +480,12 @@
             <label class="f"><span>서브 포지션</span><select id="pm-sub"></select></label>
           </div>
           <label class="chk"><input type="checkbox" id="pm-cap"> 주장 (C)</label>
+          <div class="pm-photo edit-only">
+            <button class="tb" id="pmPhotoBtn">📷 사진 올리기</button>
+            <button class="tb" id="pmPhotoDel">사진 빼기</button>
+            <input type="file" id="pmPhotoFile" accept="image/*" hidden>
+            <small>얼굴이 가운데 오게 찍은 사진이 잘 나와요. 자동으로 정사각형으로 잘라 작게 줄여서 올려요.</small>
+          </div>
           <div id="pmStats"></div>
           <div class="edit-only" style="display:flex;gap:8px"><button class="tb" id="pmRandom">🎲 랜덤 능력치</button><button class="tb" id="pmReset">초기화(60)</button></div>
         </div>
@@ -641,16 +657,23 @@ function tierOf(o){ return o>=85?'special':o>=75?'gold':o>=65?'silver':'bronze';
 const TIER_KO = {special:'특카', gold:'금카', silver:'은카', bronze:'동카'};
 const TIER_EN = {special:'SPECIAL', gold:'GOLD', silver:'SILVER', bronze:'BRONZE'};
 
-function cardHTML(p, size){
+function cardHTML(p, size, photo){
   const o=ovr(p), t=tierOf(o), s=statsOf(p), lb=p.mainPos==='GK'?GK_EN:LBL_EN;
-  return `<div class="fcard ${t} ${size||''}" ${p.id?`data-pid="${esc(p.id)}"`:''}>
-    <div class="fc-top"><div class="fc-ovr">${o}</div><div class="fc-pos">${esc(p.mainPos||'-')}</div>${p.captain?'<div class="fc-cap"><i>C</i></div>':''}</div>
+  if(photo===undefined) photo=photoOf(p.id);
+  return `<div class="fcard ${t} ${size||''}${photo?' has-photo':''}" ${p.id?`data-pid="${esc(p.id)}"`:''}>
+    ${photo?`<img class="fc-photo" src="${esc(photo)}" alt="">`:''}
+    <div class="fc-top"><div class="fc-ovr">${o}</div><div class="fc-pos">${esc(p.mainPos||'-')}</div>${photo&&p.number!=null?`<div class="fc-no">${p.number}</div>`:''}${p.captain?'<div class="fc-cap"><i>C</i></div>':''}</div>
     <div class="fc-num">${p.number??''}</div>
     <div class="fc-tier">${TIER_EN[t]}</div>
     <div class="fc-name">${esc(p.name||'')}</div>
     <div class="fc-line"></div>
     <div class="fc-stats">${STAT_KEYS.map((k,i)=>`<div><b>${s[k]}</b><span>${lb[i]}</span></div>`).join('')}</div>
   </div>`;
+}
+
+function bnHTML(p){
+  const ph=photoOf(p.id), t=tierOf(ovr(p)), n=(p.number==null?'-':p.number);
+  return ph ? `<span class="bn ph ${t}" style="background-image:url('${esc(ph)}')">${n}</span>` : `<span class="bn ${t}">${n}</span>`;
 }
 
 /* =========================================================
@@ -676,7 +699,7 @@ function pById(id){ return roster.find(r=>r.id===id); }
 
 function normPlayer(p){
   return { id:String(p.id||('p'+uid())), name:String(p.name??''), number:(p.number===''||p.number==null||isNaN(Number(p.number)))?null:Number(p.number),
-    mainPos:ALL_POS.includes(p.mainPos)?p.mainPos:'CM', subPos:ALL_POS.includes(p.subPos)?p.subPos:'', captain:!!p.captain, stats:statsOf(p) };
+    mainPos:ALL_POS.includes(p.mainPos)?p.mainPos:'CM', subPos:ALL_POS.includes(p.subPos)?p.subPos:'', captain:!!p.captain, stats:statsOf(p), photoAt:Number(p.photoAt)||0 };
 }
 function newQuarter(f){ return {formation:f||'4-4-2', placed:[], draw:[], opp:[], ball:null}; }
 function normQuarter(q){
@@ -814,6 +837,69 @@ async function saveAllLegacy(){
 const useV2 = () => !!apiUrl && serverV2;
 async function opSavePlayer(p){ return useV2() ? !!(await apiOp({action:'upsertPlayer', player:p})).ok : saveAllLegacy(); }
 async function opDeletePlayer(id){ return useV2() ? !!(await apiOp({action:'deletePlayer', id})).ok : saveAllLegacy(); }
+/* ---------- 선수 사진 ---------- */
+let photos = {};   // id → {at, data}
+try{ photos = JSON.parse(lsGet('mkfc_photos')||'{}') || {}; }catch(e){ photos = {}; }
+function photoOf(id){ return (id && photos[id] && photos[id].data) || null; }
+function savePhotoCache(){ try{ localStorage.setItem('mkfc_photos', JSON.stringify(photos)); }catch(e){} }
+let photoSyncing=false;
+async function syncPhotos(){
+  if(photoSyncing) return false;
+  if(!useV2()){
+    if(!apiUrl){ const raw=await localStore.get('photos'); let o={}; try{ o=JSON.parse(raw||'{}')||{}; }catch(e){}
+      const ch=JSON.stringify(o)!==JSON.stringify(photos); photos=o; return ch; }
+    return false;
+  }
+  const need = roster.some(p=>(p.photoAt||0)!==((photos[p.id]&&photos[p.id].at)||0));
+  if(!need) return false;
+  photoSyncing=true;
+  try{
+    const j = await fetch(apiUrl+(apiUrl.includes('?')?'&':'?')+'photos=1',{cache:'no-store'}).then(r=>r.json());
+    if(j && j.photos){
+      const next={}; roster.forEach(p=>{ const x=j.photos[p.id]; if(x && x.data) next[p.id]={at:Number(x.at)||0, data:String(x.data)}; });
+      photos=next; savePhotoCache(); return true;
+    }
+  }catch(e){}finally{ photoSyncing=false; }
+  return false;
+}
+async function opSetPhoto(id, data){
+  if(useV2()){
+    const r = await apiOp({action:'setPhoto', id, data:data||''});
+    if(!r.ok){ if(r.error==='unknown action') toast('⚠ Apps Script를 최신으로 업데이트해야 사진이 저장돼요'); return false; }
+    const p=pById(id);
+    if(data){ photos[id]={at:r.updatedAt||Date.now(), data}; if(p) p.photoAt=photos[id].at; }
+    else{ delete photos[id]; if(p) p.photoAt=0; }
+    savePhotoCache(); return true;
+  }
+  if(apiUrl){ toast('⚠ Apps Script를 최신으로 업데이트해야 사진이 저장돼요'); return false; }
+  if(data) photos[id]={at:Date.now(), data}; else delete photos[id];
+  savePhotoCache(); await localStore.set('photos', JSON.stringify(photos)); return true;
+}
+// 사진 → 정사각형으로 잘라 256px JPEG (시트 한 칸 용량에 맞게)
+function makePhoto(file){
+  return new Promise((resolve,reject)=>{
+    const url=URL.createObjectURL(file); const img=new Image();
+    img.onload=()=>{
+      URL.revokeObjectURL(url);
+      const side=Math.min(img.naturalWidth,img.naturalHeight);
+      const sx=(img.naturalWidth-side)/2;
+      const sy=img.naturalHeight>img.naturalWidth ? (img.naturalHeight-side)*0.25 : 0;  // 세로 사진은 위쪽(얼굴) 위주
+      let size=256, q=0.82, out='';
+      for(let i=0;i<10;i++){
+        const c=document.createElement('canvas'); c.width=c.height=size;
+        const g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,size,size);
+        g.drawImage(img,sx,sy,side,side,0,0,size,size);
+        out=c.toDataURL('image/jpeg',q);
+        if(out.length<=40000) break;
+        if(q>0.55) q-=0.1; else size=Math.round(size*0.85);
+      }
+      out.length<=45000 ? resolve(out) : reject(new Error('too big'));
+    };
+    img.onerror=()=>{ URL.revokeObjectURL(url); reject(new Error('bad image')); };
+    img.src=url;
+  });
+}
+
 async function opDeleteMatch(id){ return useV2() ? !!(await apiOp({action:'deleteMatch', id})).ok : saveAllLegacy(); }
 async function opSaveMatch(m, force){
   if(!useV2()) return saveAllLegacy();
@@ -864,6 +950,7 @@ async function loadAll(){
   if(serverV2 && extraFixed.length){ extraFixed.forEach(id=>{ const p=pById(id); if(p) opSavePlayer(p); }); }
   loadedOnce = true;
   showStatus();
+  syncPhotos().then(ch=>{ if(ch){ renderRoster(); renderTacticsIfOn(); if($('pOverlay').classList.contains('on') && pmPhoto===undefined) updatePmPreview(); } });
   return true;
 }
 
@@ -985,13 +1072,13 @@ async function delPlayer(id){
 }
 
 /* 선수 카드 모달 */
-let pmId = null;
+let pmId = null, pmPhoto = undefined;   // undefined=그대로, ''=빼기, 'data:...'=새 사진
 function buildStatRows(){
   $('pmStats').innerHTML = STAT_KEYS.map(k=>`<div class="srow"><span id="pml-${k}"></span><input type="range" id="pm-${k}" min="1" max="99"><b id="pmv-${k}"></b></div>`).join('');
   STAT_KEYS.forEach(k=>$('pm-'+k).addEventListener('input', updatePmPreview));
 }
 function openPlayerModal(id){
-  const p=pById(id); if(!p) return; pmId=id;
+  const p=pById(id); if(!p) return; pmId=id; pmPhoto=undefined;
   $('pm-name').value=p.name; $('pm-num').value=p.number??''; $('pm-main').value=p.mainPos; $('pm-sub').value=p.subPos||''; $('pm-cap').checked=!!p.captain;
   const s=statsOf(p); STAT_KEYS.forEach(k=>$('pm-'+k).value=s[k]);
   updatePmPreview(); openOv('pOverlay');
@@ -1006,7 +1093,10 @@ function pmDraft(){
 function updatePmPreview(){
   const d=pmDraft(); const gk=d.mainPos==='GK';
   STAT_KEYS.forEach((k,i)=>{ $('pml-'+k).textContent=(gk?GK_KO:LBL_KO)[i]; $('pmv-'+k).textContent=d.stats[k]; });
-  $('pmCard').innerHTML = cardHTML(Object.assign({},d,{id:null,name:d.name||'이름'}),'lg');
+  const curPh = pmPhoto!==undefined ? (pmPhoto||null) : photoOf(pmId);
+  $('pmCard').innerHTML = cardHTML(Object.assign({},d,{id:null,name:d.name||'이름'}),'lg', curPh);
+  $('pmPhotoDel').style.display = curPh ? '' : 'none';
+  $('pmPhotoBtn').textContent = curPh ? '📷 사진 바꾸기' : '📷 사진 올리기';
   const best = ALL_POS.filter(r=>r!=='GK'||gk).map(r=>[r,ovrAt(d,r)]).sort((a,b)=>b[1]-a[1]).slice(0,4);
   const o=ovr(d), t=tierOf(o); const next = t==='bronze'?65:t==='silver'?75:t==='gold'?85:null;
   $('pmBest').innerHTML = `<b>${TIER_KO[t]}</b>${next?` · ${TIER_KO[tierOf(next)]}까지 OVR <b>+${next-o}</b>`:' · 최고 등급!'}<br>잘 맞는 포지션: ${best.map(([r,v])=>`${r} <b>${v}</b>`).join(' · ')}`;
@@ -1020,14 +1110,20 @@ async function pmSave(){
   const d=pmDraft(); if(!d.name){ toast('이름을 입력하세요'); return; }
   const p=pById(pmId); if(!p) return;
   if(!await requireEdit()) return;           // PIN 없으면 카드 그대로
-  const before=clone(p);
-  Object.assign(p, normPlayer(d));
+  const before=clone(p), newPhoto=pmPhoto;
+  Object.assign(p, normPlayer(Object.assign({}, d, {photoAt:p.photoAt})));
   const others=[];
   if(p.captain) roster.forEach(o=>{ if(o!==p && o.captain){ o.captain=false; others.push(o); } });
   closeOv('pOverlay'); renderRoster(); renderTacticsIfOn();
   const ok = await opSavePlayer(p);
   if(!ok){ Object.assign(p, before); others.forEach(o=>o.captain=true); renderRoster(); renderTacticsIfOn(); toast('⚠ 저장하지 못했어요 (원래대로 되돌림)'); return; }
   for(const o of others) await opSavePlayer(o);
+  if(newPhoto!==undefined){
+    toast(newPhoto?'📷 사진 올리는 중…':'사진 빼는 중…', {ms:8000});
+    const okp = await opSetPhoto(p.id, newPhoto);
+    renderRoster(); renderTacticsIfOn();
+    if(!okp){ toast('⚠ 카드는 저장됐지만 사진은 저장하지 못했어요'); return; }
+  }
   toast(`${p.name} 카드 저장 · ${TIER_KO[tierOf(ovr(p))]} OVR ${ovr(p)}`);
 }
 
@@ -1117,7 +1213,8 @@ function renderPitch(){
     const v=toView(e.x,e.y);
     const el=document.createElement('div');
     el.className=`slot t-${t}${role==='GK'?' gk':''}`; el.style.left=v.x+'%'; el.style.top=v.y+'%';
-    el.innerHTML=`<div class="disc">${p.number??'●'}<i class="fit ${FIT_DOT[fit]}"></i>${p.captain?'<i class="cap">C</i>':''}</div><div class="lbl">${esc(p.name)}</div><div class="role">${role} <b>${rt}</b></div>`;
+    const ph=photoOf(p.id);
+    el.innerHTML=`<div class="disc${ph?' ph':''}"${ph?` style="background-image:url('${esc(ph)}')"`:''}>${ph?(p.number!=null?`<i class="no">${p.number}</i>`:''):(p.number??'●')}<i class="fit ${FIT_DOT[fit]}"></i>${p.captain?'<i class="cap">C</i>':''}</div><div class="lbl">${esc(p.name)}</div><div class="role">${role} <b>${rt}</b></div>`;
     makeDrag(el, {
       onMove:(ev)=>el.classList.toggle('over-bench', overBench(ev.clientX,ev.clientY)),
       onDrop:(ev,pos)=>{
@@ -1259,7 +1356,7 @@ function renderBench(){
     bench.forEach(p=>{
       const pq = playedQ(p.id, curQ);
       const c=document.createElement('div'); c.className='bchip';
-      c.innerHTML=`<span class="bn ${tierOf(ovr(p))}">${p.number??'-'}</span>${esc(p.name)} <em>${ovr(p)}</em>${m.qCount>1?`<small class="${pq?'':'zero'}">${pq}쿼터</small>`:''}`;
+      c.innerHTML=`${bnHTML(p)}${esc(p.name)} <em>${ovr(p)}</em>${m.qCount>1?`<small class="${pq?'':'zero'}">${pq}쿼터</small>`:''}`;
       attachBenchDrag(c, p.id); el.appendChild(c);
     });
   }
@@ -1342,7 +1439,7 @@ function openPicker(target, role){
   list.forEach(p=>{
     const fit=fitOf(p,role), pq=m.qCount>1?playedQ(p.id,curQ):null, cur=existing&&existing.id===p.id;
     html+=`<div class="opt" data-pick="${esc(p.id)}">
-      <span class="bn ${tierOf(ovr(p))}">${p.number??'-'}</span>
+      ${bnHTML(p)}
       <div><div style="font-weight:700">${esc(p.name)}${cur?'<span class="tagx">현재</span>':onPitch.has(p.id)?'<span class="tagx">이동</span>':''}</div>
       <div class="meta">${p.mainPos}${p.subPos?' / '+p.subPos:''} · ${FIT_TXT[fit]}${pq!=null?` · 다른 쿼터 ${pq}회 출전`:''}</div></div>
       <div class="rt"><i class="fit ${FIT_DOT[fit]}"></i>${pitchRating(p,role)}</div></div>`;
@@ -1415,7 +1512,7 @@ function renderAttendance(){
   const m=curMatch(); $('aTitle').textContent=`${m.name} · 참석 ${roster.length-m.absent.filter(id=>pById(id)).length}/${roster.length}`;
   $('attList').innerHTML = sortPlayers(roster.slice(),'num').map(p=>{
     const out=m.absent.includes(p.id);
-    return `<div class="att ${out?'out':'in'}" data-id="${esc(p.id)}"><span class="bn ${tierOf(ovr(p))}">${p.number??'-'}</span><b>${esc(p.name)}</b><span style="font-size:11px;color:var(--muted)">${p.mainPos}</span><span class="st">${out?'불참':'참석'}</span></div>`;
+    return `<div class="att ${out?'out':'in'}" data-id="${esc(p.id)}">${bnHTML(p)}<b>${esc(p.name)}</b><span style="font-size:11px;color:var(--muted)">${p.mainPos}</span><span class="st">${out?'불참':'참석'}</span></div>`;
   }).join('') || '<div class="empty">등록된 선수가 없어요.</div>';
   $('attList').querySelectorAll('[data-id]').forEach(el=>el.onclick=()=>toggleAbsent(el.dataset.id));
 }
@@ -1540,8 +1637,12 @@ var PIN = '';
 
 var P_HEAD = ['id','name','number','mainPos','subPos','captain','stats','updatedAt'];
 var M_HEAD = ['id','json','updatedAt'];
+var PH_HEAD = ['id','data','updatedAt'];
 
-function doGet(e){ return out_(readAll_()); }
+function doGet(e){
+  if(e && e.parameter && e.parameter.photos) return out_(readPhotos_());
+  return out_(readAll_());
+}
 
 function doPost(e){
   var lock = LockService.getScriptLock();
@@ -1560,6 +1661,18 @@ function doPost(e){
 
 function handle_(d){
   var now = Date.now(), s, r;
+  if(d.action === 'checkPin') return {ok:true};
+  if(d.action === 'setPhoto'){                   // 선수 사진 (작게 줄인 JPEG)
+    if(!d.id) return {ok:false, error:'no id'};
+    var data = String(d.data || '');
+    if(data.length > 48000) return {ok:false, error:'too big'};
+    if(data && !/^data:image\\/(jpeg|png|webp);base64,[A-Za-z0-9+\\/=]+$/.test(data)) return {ok:false, error:'bad image'};
+    s = sh_('photos', PH_HEAD); r = findRow_(s, d.id);
+    if(!data){ if(r > 0) s.deleteRow(r); return {ok:true}; }
+    var prow = [String(d.id), data, now];
+    if(r > 0) s.getRange(r,1,1,3).setValues([prow]); else s.appendRow(prow);
+    return {ok:true, updatedAt:now};
+  }
   if(d.action === 'upsertPlayer'){
     var p = d.player || {};
     if(!p.id) return {ok:false, error:'no id'};
@@ -1612,12 +1725,24 @@ function readAll_(){
     if(!r[0]) return;
     try{ var m = JSON.parse(r[1]); m.updatedAt = Number(r[2]) || 0; matches.push(m); }catch(x){}
   });
+  var ps = sh_('photos', PH_HEAD), plast = ps.getLastRow(), pat = {};
+  if(plast >= 2){
+    var pids = ps.getRange(2,1,plast-1,1).getValues(), pats = ps.getRange(2,3,plast-1,1).getValues();
+    for(var k = 0; k < pids.length; k++) pat[String(pids[k][0])] = Number(pats[k][0]) || 0;
+  }
+  roster.forEach(function(p){ if(pat[p.id]) p.photoAt = pat[p.id]; });
   var res = {v:2, ok:true, roster:roster, matches:matches, pinRequired:!!PIN};
   if(!matches.length){                           // 예전 버전 데이터 옮겨오기
     var cs = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('config');
     if(cs){ var raw = cs.getRange('A1').getValue(); if(raw){ try{ res.legacyLineup = JSON.parse(raw); }catch(x){} } }
   }
   return res;
+}
+
+function readPhotos_(){
+  var o = {};
+  rows_(sh_('photos', PH_HEAD), 3).forEach(function(r){ if(r[0] && r[1]) o[String(r[0])] = {data:String(r[1]), at:Number(r[2]) || 0}; });
+  return {ok:true, photos:o};
 }
 
 function sh_(name, head){
@@ -1699,6 +1824,14 @@ async function afterLoad(){
   }
 }
 
+$('pmPhotoBtn').onclick=()=>$('pmPhotoFile').click();
+$('pmPhotoDel').onclick=()=>{ pmPhoto=''; updatePmPreview(); };
+$('pmPhotoFile').addEventListener('change', async e=>{
+  const f=e.target.files&&e.target.files[0]; e.target.value='';
+  if(!f) return;
+  try{ pmPhoto = await makePhoto(f); updatePmPreview(); toast('사진 준비 완료 · 저장을 누르면 올라가요'); }
+  catch(err){ toast('⚠ 사진을 읽지 못했어요 (JPG/PNG로 시도해 보세요)'); }
+});
 $('roUnlock').onclick=()=>unlock();
 $('pmUnlock').onclick=()=>unlock();
 $('storeStatus').addEventListener('click',()=>{ if(useV2() && pinRequired && !pinOk) unlock(); });

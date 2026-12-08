@@ -4,8 +4,12 @@ var PIN = '';
 
 var P_HEAD = ['id','name','number','mainPos','subPos','captain','stats','updatedAt'];
 var M_HEAD = ['id','json','updatedAt'];
+var PH_HEAD = ['id','data','updatedAt'];
 
-function doGet(e){ return out_(readAll_()); }
+function doGet(e){
+  if(e && e.parameter && e.parameter.photos) return out_(readPhotos_());
+  return out_(readAll_());
+}
 
 function doPost(e){
   var lock = LockService.getScriptLock();
@@ -24,6 +28,18 @@ function doPost(e){
 
 function handle_(d){
   var now = Date.now(), s, r;
+  if(d.action === 'checkPin') return {ok:true};
+  if(d.action === 'setPhoto'){                   // 선수 사진 (작게 줄인 JPEG)
+    if(!d.id) return {ok:false, error:'no id'};
+    var data = String(d.data || '');
+    if(data.length > 48000) return {ok:false, error:'too big'};
+    if(data && !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(data)) return {ok:false, error:'bad image'};
+    s = sh_('photos', PH_HEAD); r = findRow_(s, d.id);
+    if(!data){ if(r > 0) s.deleteRow(r); return {ok:true}; }
+    var prow = [String(d.id), data, now];
+    if(r > 0) s.getRange(r,1,1,3).setValues([prow]); else s.appendRow(prow);
+    return {ok:true, updatedAt:now};
+  }
   if(d.action === 'upsertPlayer'){
     var p = d.player || {};
     if(!p.id) return {ok:false, error:'no id'};
@@ -76,12 +92,24 @@ function readAll_(){
     if(!r[0]) return;
     try{ var m = JSON.parse(r[1]); m.updatedAt = Number(r[2]) || 0; matches.push(m); }catch(x){}
   });
+  var ps = sh_('photos', PH_HEAD), plast = ps.getLastRow(), pat = {};
+  if(plast >= 2){
+    var pids = ps.getRange(2,1,plast-1,1).getValues(), pats = ps.getRange(2,3,plast-1,1).getValues();
+    for(var k = 0; k < pids.length; k++) pat[String(pids[k][0])] = Number(pats[k][0]) || 0;
+  }
+  roster.forEach(function(p){ if(pat[p.id]) p.photoAt = pat[p.id]; });
   var res = {v:2, ok:true, roster:roster, matches:matches, pinRequired:!!PIN};
   if(!matches.length){                           // 예전 버전 데이터 옮겨오기
     var cs = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('config');
     if(cs){ var raw = cs.getRange('A1').getValue(); if(raw){ try{ res.legacyLineup = JSON.parse(raw); }catch(x){} } }
   }
   return res;
+}
+
+function readPhotos_(){
+  var o = {};
+  rows_(sh_('photos', PH_HEAD), 3).forEach(function(r){ if(r[0] && r[1]) o[String(r[0])] = {data:String(r[1]), at:Number(r[2]) || 0}; });
+  return {ok:true, photos:o};
 }
 
 function sh_(name, head){
