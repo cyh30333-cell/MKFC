@@ -44,7 +44,8 @@ function handle_(d){
     var p = d.player || {};
     if(!p.id) return {ok:false, error:'no id'};
     s = sh_('roster', P_HEAD);
-    var row = [String(p.id), safe_(p.name), (p.number==null?'':p.number), p.mainPos||'', p.subPos||'',
+    var no = (p.number==null ? '' : (/^0\d/.test(String(p.number)) ? "'" + p.number : p.number));   // '00' 같은 번호는 글자로
+    var row = [String(p.id), safe_(p.name), no, p.mainPos||'', p.subPos||'',
                !!p.captain, JSON.stringify(p.stats||{}), now];
     r = findRow_(s, p.id);
     if(r > 0) s.getRange(r,1,1,row.length).setValues([row]); else s.appendRow(row);
@@ -85,7 +86,7 @@ function readAll_(){
     if(r[1] === '' || r[1] == null) return;
     var st = null; try{ st = r[6] ? JSON.parse(r[6]) : null; }catch(x){}
     roster.push({ id:String(r[0] || ('p' + i)), name:String(r[1]),
-      number:(r[2] === '' ? null : Number(r[2])), mainPos:String(r[3] || ''), subPos:String(r[4] || ''),
+      number:(r[2] === '' ? null : (/^0\d/.test(String(r[2])) ? String(r[2]) : Number(r[2]))), mainPos:String(r[3] || ''), subPos:String(r[4] || ''),
       captain:(r[5] === true || String(r[5]).toUpperCase() === 'TRUE'), stats:st });
   });
   rows_(sh_('matches', M_HEAD), 3).forEach(function(r){

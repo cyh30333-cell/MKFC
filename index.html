@@ -713,8 +713,15 @@ function clampPct(v,lo=4){ return Math.max(lo, Math.min(100-lo, v)); }
 function r1(v){ return Math.round(v*10)/10; }
 function pById(id){ return roster.find(r=>r.id===id); }
 
+// 등번호: 보통은 숫자, '00'처럼 0으로 시작하면 글자 그대로 보관
+function parseNo(v){
+  if(v===''||v==null) return null;
+  const t=String(v).trim();
+  if(/^0\d{1,2}$/.test(t)) return t;
+  const n=Number(t); return isNaN(n) ? null : n;
+}
 function normPlayer(p){
-  return { id:String(p.id||('p'+uid())), name:String(p.name??''), number:(p.number===''||p.number==null||isNaN(Number(p.number)))?null:Number(p.number),
+  return { id:String(p.id||('p'+uid())), name:String(p.name??''), number:parseNo(p.number),
     mainPos:ALL_POS.includes(p.mainPos)?p.mainPos:'CM', subPos:ALL_POS.includes(p.subPos)?p.subPos:'', captain:!!p.captain, stats:statsOf(p), photoAt:Number(p.photoAt)||0 };
 }
 function newQuarter(f){ return {formation:f||'4-4-2', placed:[], draw:[], opp:[], ball:null}; }
@@ -1092,7 +1099,7 @@ async function addPlayer(){
   const name=$('i-name').value.trim(), numRaw=$('i-num').value.trim();
   if(!name){ toast('이름을 입력하세요'); return; }
   if(!await requireEdit()) return;
-  const number = numRaw===''?null:parseInt(numRaw,10);
+  const number = parseNo(numRaw);
   if(number!=null && roster.some(p=>p.number===number)){ if(!confirm(number+'번은 이미 있어요. 그래도 등록할까요?')) return; }
   const p = normPlayer({id:'p'+uid(), name, number, mainPos:$('i-main').value, subPos:$('i-sub').value});
   roster.push(p); renderRoster(); renderTacticsIfOn();
@@ -1133,7 +1140,7 @@ function openPlayerModal(id){
 }
 function pmDraft(){
   const n=$('pm-num').value.trim(); const stats={}; STAT_KEYS.forEach(k=>stats[k]=clampStat($('pm-'+k).value));
-  return {id:pmId, name:$('pm-name').value.trim(), number:n===''?null:parseInt(n,10), mainPos:$('pm-main').value, subPos:$('pm-sub').value, captain:$('pm-cap').checked, stats};
+  return {id:pmId, name:$('pm-name').value.trim(), number:parseNo(n), mainPos:$('pm-main').value, subPos:$('pm-sub').value, captain:$('pm-cap').checked, stats};
 }
 function updatePmPreview(){
   const d=pmDraft(); const gk=d.mainPos==='GK';
@@ -1723,7 +1730,8 @@ function handle_(d){
     var p = d.player || {};
     if(!p.id) return {ok:false, error:'no id'};
     s = sh_('roster', P_HEAD);
-    var row = [String(p.id), safe_(p.name), (p.number==null?'':p.number), p.mainPos||'', p.subPos||'',
+    var no = (p.number==null ? '' : (/^0\\d/.test(String(p.number)) ? "'" + p.number : p.number));   // '00' 같은 번호는 글자로
+    var row = [String(p.id), safe_(p.name), no, p.mainPos||'', p.subPos||'',
                !!p.captain, JSON.stringify(p.stats||{}), now];
     r = findRow_(s, p.id);
     if(r > 0) s.getRange(r,1,1,row.length).setValues([row]); else s.appendRow(row);
@@ -1764,7 +1772,7 @@ function readAll_(){
     if(r[1] === '' || r[1] == null) return;
     var st = null; try{ st = r[6] ? JSON.parse(r[6]) : null; }catch(x){}
     roster.push({ id:String(r[0] || ('p' + i)), name:String(r[1]),
-      number:(r[2] === '' ? null : Number(r[2])), mainPos:String(r[3] || ''), subPos:String(r[4] || ''),
+      number:(r[2] === '' ? null : (/^0\\d/.test(String(r[2])) ? String(r[2]) : Number(r[2]))), mainPos:String(r[3] || ''), subPos:String(r[4] || ''),
       captain:(r[5] === true || String(r[5]).toUpperCase() === 'TRUE'), stats:st });
   });
   rows_(sh_('matches', M_HEAD), 3).forEach(function(r){
