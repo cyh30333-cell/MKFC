@@ -606,8 +606,11 @@ const POS_GROUPS = {
   '골키퍼':['GK'],
   '수비수':['CB','LB','RB','LWB','RWB'],
   '미드필더':['CDM','CM','CAM','LM','RM'],
-  '공격수':['LW','RW','ST','CF','SS']
+  '공격수':['LW','RW','ST','CF','SS'],
+  '특수 포지션':['애완견','치어리더']
 };
+const POS_ICON = {'애완견':'🐶','치어리더':'📣'};          // 카드·칩에 짧게 표시
+function posLabel(pos){ return POS_ICON[pos] || pos || '-'; }
 const ALL_POS = Object.values(POS_GROUPS).flat();
 function groupOf(pos){ for(const [g,a] of Object.entries(POS_GROUPS)) if(a.includes(pos)) return g; return '기타'; }
 function fillPosSelect(sel, withNone){
@@ -656,9 +659,11 @@ const GK_EN = ['DIV','HAN','KIC','REF','SPD','POS'];
 const WEIGHTS = {
   GK:[.24,.22,.06,.28,.02,.18], CB:[.1,0,.1,.05,.5,.25], FB:[.25,0,.2,.15,.3,.1],
   CDM:[.05,.05,.25,.1,.35,.2], CM:[.05,.1,.35,.25,.15,.1], CAM:[.1,.25,.3,.3,0,.05],
-  WM:[.25,.15,.25,.3,0,.05], W:[.3,.2,.15,.3,0,.05], ST:[.2,.45,.05,.15,0,.15], CF:[.15,.35,.15,.3,0,.05]
+  WM:[.25,.15,.25,.3,0,.05], W:[.3,.2,.15,.3,0,.05], ST:[.2,.45,.05,.15,0,.15], CF:[.15,.35,.15,.3,0,.05],
+  DOG:[.45,0,0,.3,.05,.2],          // 애완견: 속력·드리블(공 쫓기)
+  CHEER:[.15,0,.35,.15,0,.35]       // 치어리더: 패스(응원 전달)·피지컬(체력)
 };
-const WKEY = {GK:'GK',CB:'CB',LB:'FB',RB:'FB',LWB:'FB',RWB:'FB',CDM:'CDM',CM:'CM',CAM:'CAM',LM:'WM',RM:'WM',LW:'W',RW:'W',ST:'ST',CF:'CF',SS:'CF'};
+const WKEY = {GK:'GK',CB:'CB',LB:'FB',RB:'FB',LWB:'FB',RWB:'FB',CDM:'CDM',CM:'CM',CAM:'CAM',LM:'WM',RM:'WM',LW:'W',RW:'W',ST:'ST',CF:'CF',SS:'CF','애완견':'DOG','치어리더':'CHEER'};
 function clampStat(v){ v=Math.round(Number(v)); return isNaN(v)?60:Math.max(1,Math.min(99,v)); }
 function statsOf(p){ const s={}; const src=(p&&p.stats)||{}; STAT_KEYS.forEach(k=>s[k]=clampStat(src[k]==null?60:src[k])); return s; }
 function ovrAt(p, role){ const s=statsOf(p), w=WEIGHTS[WKEY[role]||'CM']; let t=0; STAT_KEYS.forEach((k,i)=>t+=w[i]*s[k]); return Math.round(t); }
@@ -673,7 +678,7 @@ function cardHTML(p, size, photo){
   if(photo===undefined) photo=photoOf(p.id);
   return `<div class="fcard ${t} ${size||''}${photo?' has-photo':''}" ${p.id?`data-pid="${esc(p.id)}"`:''}>
     ${photo?`<img class="fc-photo" src="${esc(photo)}" alt="">`:''}
-    <div class="fc-top"><div class="fc-ovr">${o}</div><div class="fc-pos">${esc(p.mainPos||'-')}</div>${photo&&p.number!=null?`<div class="fc-no">${p.number}</div>`:''}${p.captain?'<div class="fc-cap"><i>C</i></div>':''}</div>
+    <div class="fc-top"><div class="fc-ovr">${o}</div><div class="fc-pos">${esc(posLabel(p.mainPos))}</div>${photo&&p.number!=null?`<div class="fc-no">${p.number}</div>`:''}${p.captain?'<div class="fc-cap"><i>C</i></div>':''}</div>
     <div class="fc-num">${p.number??''}</div>
     <div class="fc-tier">${TIER_EN[t]}</div>
     <div class="fc-name">${esc(p.name||'')}</div>
