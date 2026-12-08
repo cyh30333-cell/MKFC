@@ -276,9 +276,18 @@
   .fcard.has-photo .fc-num{display:none}
   .fcard.has-photo .fc-tier{top:49.5%}
   .fc-no{font-size:1.35em;font-weight:700;margin-top:.3em;opacity:.85}
-  .slot .disc.ph{background-size:cover!important;background-position:center 20%!important}
+  .slot .disc.ph{background-size:cover,100% 100%!important;background-position:center 18%,center!important;background-repeat:no-repeat!important}
+  .slot.t-bronze .disc.ph{background-image:var(--ph),linear-gradient(155deg,#e7b07b,#9a5c2e)!important}
+  .slot.t-silver .disc.ph{background-image:var(--ph),linear-gradient(155deg,#fff,#9aa3aa)!important}
+  .slot.t-gold .disc.ph{background-image:var(--ph),linear-gradient(155deg,#fff4b5,#d9a823)!important}
+  .slot.t-special .disc.ph{background-image:var(--ph),radial-gradient(circle at 60% 20%,#5a2a8a,#0d0818)!important}
   .slot .disc .no{position:absolute;bottom:-5px;left:50%;transform:translateX(-50%);font-style:normal;font-size:10px;line-height:13px;min-width:17px;padding:0 3px;border-radius:7px;background:#0d1a12;color:#fff;border:1px solid rgba(255,255,255,.6)}
-  .bn.ph{background-size:cover!important;background-position:center 20%!important;color:transparent}
+  .bn.ph{background-size:cover,100% 100%!important;background-position:center 18%,center!important;background-repeat:no-repeat!important;color:transparent}
+  .bn.ph.bronze{background-image:var(--ph),linear-gradient(155deg,#e7b07b,#9a5c2e)!important}
+  .bn.ph.silver{background-image:var(--ph),linear-gradient(155deg,#fff,#9aa3aa)!important}
+  .bn.ph.gold{background-image:var(--ph),linear-gradient(155deg,#fff4b5,#d9a823)!important}
+  .bn.ph.special{background-image:var(--ph),radial-gradient(circle at 60% 20%,#5a2a8a,#0d0818)!important}
+  .cut-status{font-size:12px;color:var(--gold);width:100%;min-height:0}
   .pm-photo{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   .pm-photo small{color:var(--muted);font-size:11.5px;width:100%}
   body.readonly .edit-only{display:none!important}
@@ -482,9 +491,11 @@
           <label class="chk"><input type="checkbox" id="pm-cap"> 주장 (C)</label>
           <div class="pm-photo edit-only">
             <button class="tb" id="pmPhotoBtn">📷 사진 올리기</button>
+            <button class="tb" id="pmCutBtn">✂ 배경 지우기 (누끼)</button>
             <button class="tb" id="pmPhotoDel">사진 빼기</button>
+            <span class="cut-status" id="cutStatus"></span>
             <input type="file" id="pmPhotoFile" accept="image/*" hidden>
-            <small>얼굴이 가운데 오게 찍은 사진이 잘 나와요. 자동으로 정사각형으로 잘라 작게 줄여서 올려요.</small>
+            <small>얼굴이 가운데 오게 찍은 사진이 잘 나와요. 자동으로 정사각형으로 잘라 작게 줄여서 올려요. 누끼는 휴대폰 안에서 처리돼서 사진이 다른 곳으로 가지 않아요 (처음 한 번 AI 모델 약 40MB 받음).</small>
           </div>
           <div id="pmStats"></div>
           <div class="edit-only" style="display:flex;gap:8px"><button class="tb" id="pmRandom">🎲 랜덤 능력치</button><button class="tb" id="pmReset">초기화(60)</button></div>
@@ -673,7 +684,7 @@ function cardHTML(p, size, photo){
 
 function bnHTML(p){
   const ph=photoOf(p.id), t=tierOf(ovr(p)), n=(p.number==null?'-':p.number);
-  return ph ? `<span class="bn ph ${t}" style="background-image:url('${esc(ph)}')">${n}</span>` : `<span class="bn ${t}">${n}</span>`;
+  return ph ? `<span class="bn ph ${t}" style="--ph:url('${esc(ph)}')">${n}</span>` : `<span class="bn ${t}">${n}</span>`;
 }
 
 /* =========================================================
@@ -875,29 +886,58 @@ async function opSetPhoto(id, data){
   if(data) photos[id]={at:Date.now(), data}; else delete photos[id];
   savePhotoCache(); await localStore.set('photos', JSON.stringify(photos)); return true;
 }
-// 사진 → 정사각형으로 잘라 256px JPEG (시트 한 칸 용량에 맞게)
-function makePhoto(file){
-  return new Promise((resolve,reject)=>{
-    const url=URL.createObjectURL(file); const img=new Image();
-    img.onload=()=>{
-      URL.revokeObjectURL(url);
-      const side=Math.min(img.naturalWidth,img.naturalHeight);
-      const sx=(img.naturalWidth-side)/2;
-      const sy=img.naturalHeight>img.naturalWidth ? (img.naturalHeight-side)*0.25 : 0;  // 세로 사진은 위쪽(얼굴) 위주
-      let size=256, q=0.82, out='';
-      for(let i=0;i<10;i++){
-        const c=document.createElement('canvas'); c.width=c.height=size;
-        const g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,size,size);
-        g.drawImage(img,sx,sy,side,side,0,0,size,size);
-        out=c.toDataURL('image/jpeg',q);
-        if(out.length<=40000) break;
-        if(q>0.55) q-=0.1; else size=Math.round(size*0.85);
-      }
-      out.length<=45000 ? resolve(out) : reject(new Error('too big'));
-    };
-    img.onerror=()=>{ URL.revokeObjectURL(url); reject(new Error('bad image')); };
-    img.src=url;
-  });
+// 사진 → 정사각형으로 잘라 256px (시트 한 칸 용량에 맞게)
+//  - 일반 사진: JPEG, 세로 사진은 위쪽(얼굴) 위주로 자름
+//  - 누끼(cutout): 투명 배경 유지(WebP, 안 되면 PNG), 사람 윤곽에 맞춰 자름
+function loadImg(blob){
+  return new Promise((res,rej)=>{ const url=URL.createObjectURL(blob); const img=new Image();
+    img.onload=()=>{ URL.revokeObjectURL(url); res(img); }; img.onerror=()=>{ URL.revokeObjectURL(url); rej(new Error('bad image')); }; img.src=url; });
+}
+function subjectBox(img){   // 투명하지 않은 영역 찾기
+  const W=img.naturalWidth, H=img.naturalHeight, k=Math.min(1, 240/Math.max(W,H));
+  const c=document.createElement('canvas'); c.width=Math.max(1,Math.round(W*k)); c.height=Math.max(1,Math.round(H*k));
+  const g=c.getContext('2d'); g.drawImage(img,0,0,c.width,c.height);
+  const d=g.getImageData(0,0,c.width,c.height).data; let x0=c.width,y0=c.height,x1=-1,y1=-1;
+  for(let y=0;y<c.height;y++) for(let x=0;x<c.width;x++){ if(d[(y*c.width+x)*4+3]>40){ if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y; } }
+  if(x1<0) return null;
+  return {x:x0/k, y:y0/k, w:(x1-x0+1)/k, h:(y1-y0+1)/k};
+}
+async function makePhoto(blob, opt){
+  opt=opt||{};
+  const img=await loadImg(blob); const W=img.naturalWidth, H=img.naturalHeight;
+  let sx, sy, side;
+  const box = opt.cutout ? subjectBox(img) : null;
+  if(box){
+    side = Math.min(Math.max(box.w, box.h*0.62), Math.max(W,H));
+    sx = box.x + box.w/2 - side/2;
+    sy = box.y - side*0.04;
+  }else{
+    side=Math.min(W,H); sx=(W-side)/2; sy=H>W ? (H-side)*0.25 : 0;
+  }
+  const encode=(size,q)=>{
+    const c=document.createElement('canvas'); c.width=c.height=size; const g=c.getContext('2d');
+    if(!opt.cutout){ g.fillStyle='#fff'; g.fillRect(0,0,size,size); }
+    g.drawImage(img,sx,sy,side,side,0,0,size,size);
+    if(!opt.cutout) return c.toDataURL('image/jpeg',q);
+    const w=c.toDataURL('image/webp',q);
+    return w.startsWith('data:image/webp') ? w : c.toDataURL('image/png');
+  };
+  let size=256, q=0.85, out='';
+  for(let i=0;i<12;i++){
+    out=encode(size,q);
+    if(out.length<=40000) break;
+    if(q>0.6 && !out.startsWith('data:image/png')) q-=0.1; else size=Math.round(size*0.85);
+  }
+  if(out.length>45000) throw new Error('too big');
+  return out;
+}
+// 브라우저 안에서 배경 지우기 (@imgly/background-removal, 사진은 밖으로 안 나감)
+let bgLib=null;
+async function cutout(blob, onProgress){
+  if(!bgLib) bgLib = await import('https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.7.0/+esm');
+  const fn = bgLib.removeBackground || (bgLib.default && bgLib.default.removeBackground) || bgLib.default;
+  return fn(blob, { model:'isnet_quint8', output:{format:'image/png'},
+    progress:(key,cur,total)=>{ if(onProgress && total) onProgress(Math.round(cur/total*100)); } });
 }
 
 async function opDeleteMatch(id){ return useV2() ? !!(await apiOp({action:'deleteMatch', id})).ok : saveAllLegacy(); }
@@ -1072,13 +1112,13 @@ async function delPlayer(id){
 }
 
 /* 선수 카드 모달 */
-let pmId = null, pmPhoto = undefined;   // undefined=그대로, ''=빼기, 'data:...'=새 사진
+let pmId = null, pmSrc = null, pmPhoto = undefined;   // undefined=그대로, ''=빼기, 'data:...'=새 사진
 function buildStatRows(){
   $('pmStats').innerHTML = STAT_KEYS.map(k=>`<div class="srow"><span id="pml-${k}"></span><input type="range" id="pm-${k}" min="1" max="99"><b id="pmv-${k}"></b></div>`).join('');
   STAT_KEYS.forEach(k=>$('pm-'+k).addEventListener('input', updatePmPreview));
 }
 function openPlayerModal(id){
-  const p=pById(id); if(!p) return; pmId=id; pmPhoto=undefined;
+  const p=pById(id); if(!p) return; pmId=id; pmPhoto=undefined; pmSrc=null; $('cutStatus').textContent='';
   $('pm-name').value=p.name; $('pm-num').value=p.number??''; $('pm-main').value=p.mainPos; $('pm-sub').value=p.subPos||''; $('pm-cap').checked=!!p.captain;
   const s=statsOf(p); STAT_KEYS.forEach(k=>$('pm-'+k).value=s[k]);
   updatePmPreview(); openOv('pOverlay');
@@ -1096,6 +1136,7 @@ function updatePmPreview(){
   const curPh = pmPhoto!==undefined ? (pmPhoto||null) : photoOf(pmId);
   $('pmCard').innerHTML = cardHTML(Object.assign({},d,{id:null,name:d.name||'이름'}),'lg', curPh);
   $('pmPhotoDel').style.display = curPh ? '' : 'none';
+  $('pmCutBtn').style.display = (curPh || pmSrc) ? '' : 'none';
   $('pmPhotoBtn').textContent = curPh ? '📷 사진 바꾸기' : '📷 사진 올리기';
   const best = ALL_POS.filter(r=>r!=='GK'||gk).map(r=>[r,ovrAt(d,r)]).sort((a,b)=>b[1]-a[1]).slice(0,4);
   const o=ovr(d), t=tierOf(o); const next = t==='bronze'?65:t==='silver'?75:t==='gold'?85:null;
@@ -1214,7 +1255,7 @@ function renderPitch(){
     const el=document.createElement('div');
     el.className=`slot t-${t}${role==='GK'?' gk':''}`; el.style.left=v.x+'%'; el.style.top=v.y+'%';
     const ph=photoOf(p.id);
-    el.innerHTML=`<div class="disc${ph?' ph':''}"${ph?` style="background-image:url('${esc(ph)}')"`:''}>${ph?(p.number!=null?`<i class="no">${p.number}</i>`:''):(p.number??'●')}<i class="fit ${FIT_DOT[fit]}"></i>${p.captain?'<i class="cap">C</i>':''}</div><div class="lbl">${esc(p.name)}</div><div class="role">${role} <b>${rt}</b></div>`;
+    el.innerHTML=`<div class="disc${ph?' ph':''}"${ph?` style="--ph:url('${esc(ph)}')"`:''}>${ph?(p.number!=null?`<i class="no">${p.number}</i>`:''):(p.number??'●')}<i class="fit ${FIT_DOT[fit]}"></i>${p.captain?'<i class="cap">C</i>':''}</div><div class="lbl">${esc(p.name)}</div><div class="role">${role} <b>${rt}</b></div>`;
     makeDrag(el, {
       onMove:(ev)=>el.classList.toggle('over-bench', overBench(ev.clientX,ev.clientY)),
       onDrop:(ev,pos)=>{
@@ -1825,11 +1866,24 @@ async function afterLoad(){
 }
 
 $('pmPhotoBtn').onclick=()=>$('pmPhotoFile').click();
-$('pmPhotoDel').onclick=()=>{ pmPhoto=''; updatePmPreview(); };
+$('pmPhotoDel').onclick=()=>{ pmPhoto=''; pmSrc=null; updatePmPreview(); };
+$('pmCutBtn').onclick=async()=>{
+  const btn=$('pmCutBtn'), st=$('cutStatus');
+  let src = pmSrc;
+  if(!src){ const cur = pmPhoto!==undefined ? pmPhoto : photoOf(pmId); if(!cur) return; src = await (await fetch(cur)).blob(); }
+  btn.disabled=true; st.textContent='✂ AI 모델 불러오는 중… (처음 한 번은 시간이 좀 걸려요)';
+  try{
+    const out = await cutout(src, (pct)=>{ st.textContent = pct<100 ? `✂ AI 모델 받는 중… ${pct}%` : '✂ 배경 지우는 중…'; });
+    st.textContent='✂ 배경 지우는 중…';
+    pmPhoto = await makePhoto(out, {cutout:true}); updatePmPreview();
+    st.textContent='✅ 누끼 완료 · 저장을 누르면 올라가요';
+  }catch(err){ console.error(err); st.textContent='⚠ 누끼 실패 — 다른 사진으로 해보거나 PC에서 시도해 보세요'; }
+  finally{ btn.disabled=false; }
+};
 $('pmPhotoFile').addEventListener('change', async e=>{
   const f=e.target.files&&e.target.files[0]; e.target.value='';
   if(!f) return;
-  try{ pmPhoto = await makePhoto(f); updatePmPreview(); toast('사진 준비 완료 · 저장을 누르면 올라가요'); }
+  try{ pmSrc = f; pmPhoto = await makePhoto(f); updatePmPreview(); toast('사진 준비 완료 · ✂ 누끼도 가능 · 저장을 누르면 올라가요'); }
   catch(err){ toast('⚠ 사진을 읽지 못했어요 (JPG/PNG로 시도해 보세요)'); }
 });
 $('roUnlock').onclick=()=>unlock();
